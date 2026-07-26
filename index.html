@@ -97,6 +97,34 @@
   html[data-theme="dark"] .theme-toggle .icon-sun{display:none}
   html[data-theme="dark"] .theme-toggle .icon-moon{display:flex}
 
+  .page-nav{
+    display:flex;gap:4px;background:var(--card);border:1px solid var(--line);
+    border-radius:12px;padding:4px;margin-bottom:20px;
+  }
+  .page-nav-btn{
+    flex:1;font-family:'Inter',sans-serif;font-weight:600;font-size:14px;
+    border:none;background:transparent;color:var(--ink-soft);border-radius:8px;
+    padding:9px 0;cursor:pointer;transition:background .15s,color .15s;
+  }
+  .page-nav-btn:hover{color:var(--forest)}
+  .page-nav-btn.active{background:var(--forest);color:#fff}
+
+  .rank-badge{
+    flex:0 0 auto;width:26px;height:26px;border-radius:50%;
+    background:var(--gold-soft);color:var(--gold);font-family:'Fraunces',serif;
+    font-weight:600;font-size:13px;display:flex;align-items:center;justify-content:center;
+  }
+
+  .row-check{
+    flex:0 0 auto;width:20px;height:20px;accent-color:var(--forest);cursor:pointer;
+  }
+  .book-row.completed{opacity:.55}
+  .book-row.completed input:not([type="checkbox"]){
+    text-decoration:line-through;color:var(--ink-soft);background:transparent;border-color:transparent;
+    pointer-events:none;
+  }
+  .book-row.completed .drag-handle{visibility:hidden}
+
   .surprise{
     display:flex;align-items:center;justify-content:space-between;gap:14px;
     background:var(--gold-soft);border:1px solid var(--line);border-radius:14px;
@@ -262,6 +290,12 @@
     </div>
   </header>
 
+  <div class="page-nav" id="page-nav">
+    <button class="page-nav-btn active" id="nav-home-btn">Home</button>
+    <button class="page-nav-btn" id="nav-top10-btn">Priority List</button>
+  </div>
+
+  <div id="page-home">
   <div class="surprise">
     <div class="surprise-text">
       <div class="surprise-title">Not sure what genre?</div>
@@ -313,6 +347,28 @@
     <div class="book-container" id="backup-list" data-section="backup"></div>
     <button class="add-book" id="add-backup-btn">+ Add a book to Backlist</button>
   </div>
+  </div>
+
+  <div id="page-top10" style="display:none">
+    <div class="section">
+      <div class="list-head">
+        <h2>Priority List</h2>
+        <span class="count" id="top10-count">0 / 10</span>
+      </div>
+      <p class="section-sub">Already set your mind on the next potential read? Add in your priority list and drag to reorder.</p>
+      <div class="book-container" id="top10-list"></div>
+      <button class="add-book" id="add-top10-btn">+ Add a book</button>
+    </div>
+
+    <div class="section">
+      <div class="list-head">
+        <h2>Reading Completed</h2>
+        <span class="count" id="completed-count">0 books</span>
+      </div>
+      <p class="section-sub">Ticked off from the priority list above.</p>
+      <div class="book-container" id="completed-list"></div>
+    </div>
+  </div>
 
   <p class="saved-note" id="saved-note"></p>
 </div>
@@ -320,6 +376,8 @@
 <script>
 const STORAGE_KEY = 'shelfPickData';
 const THEME_KEY = 'shelfPickTheme';
+const TOP10_KEY = 'shelfPickTop10';
+const PAGE_KEY = 'shelfPickPage';
 
 function uid(){ return 'b' + Math.random().toString(36).slice(2, 10); }
 
@@ -428,6 +486,15 @@ const addPriorityBtn = document.getElementById('add-priority-btn');
 const addBackupBtn = document.getElementById('add-backup-btn');
 const themeToggle = document.getElementById('theme-toggle');
 const note = document.getElementById('saved-note');
+const navHomeBtn = document.getElementById('nav-home-btn');
+const navTop10Btn = document.getElementById('nav-top10-btn');
+const pageHome = document.getElementById('page-home');
+const pageTop10 = document.getElementById('page-top10');
+const top10List = document.getElementById('top10-list');
+const top10Count = document.getElementById('top10-count');
+const addTop10Btn = document.getElementById('add-top10-btn');
+const completedList = document.getElementById('completed-list');
+const completedCount = document.getElementById('completed-count');
 
 function genreNames(){ return data.genreOrder; }
 function activeGenreObj(){ return data.genres[data.activeGenre]; }
@@ -860,6 +927,224 @@ deleteGenreBtn.onclick = () => {
   }
 })();
 
+// ---------- Priority List page ----------
+function loadTop10(){
+  try{
+    const raw = localStorage.getItem(TOP10_KEY);
+    if(raw){
+      const arr = JSON.parse(raw);
+      arr.forEach(b => {
+        if(!b.id) b.id = uid();
+        if(typeof b.completed !== 'boolean') b.completed = false;
+      });
+      return arr;
+    }
+  }catch(e){}
+  return [];
+}
+let top10 = loadTop10();
+
+function saveTop10(){
+  try{
+    localStorage.setItem(TOP10_KEY, JSON.stringify(top10));
+    flashSaved();
+  }catch(e){
+    note.textContent = "Couldn't save — your browser may be blocking storage.";
+  }
+}
+
+function activeTop10(){ return top10.filter(b => !b.completed); }
+function completedTop10(){ return top10.filter(b => b.completed); }
+
+function makeTop10Row(book, index){
+  const row = document.createElement('div');
+  row.className = 'book-row' + (book.completed ? ' completed' : '');
+  row.dataset.id = book.id;
+
+  const check = document.createElement('input');
+  check.type = 'checkbox';
+  check.className = 'row-check';
+  check.checked = !!book.completed;
+  check.setAttribute('aria-label', book.completed ? 'Mark as not read' : 'Mark as read');
+  check.onchange = () => {
+    book.completed = check.checked;
+    saveTop10();
+    renderTop10();
+  };
+  row.appendChild(check);
+
+  if(!book.completed){
+    const badge = document.createElement('span');
+    badge.className = 'rank-badge';
+    badge.textContent = index + 1;
+    row.appendChild(badge);
+
+    const handle = document.createElement('span');
+    handle.className = 'drag-handle';
+    handle.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="6" r="1.4"/><circle cx="16" cy="6" r="1.4"/><circle cx="8" cy="12" r="1.4"/><circle cx="16" cy="12" r="1.4"/><circle cx="8" cy="18" r="1.4"/><circle cx="16" cy="18" r="1.4"/></svg>';
+    row.appendChild(handle);
+  }
+
+  const titleInput = document.createElement('input');
+  titleInput.className = 'title-input';
+  titleInput.placeholder = 'Title';
+  titleInput.value = book.title;
+  titleInput.oninput = () => { book.title = titleInput.value; saveTop10(); };
+
+  const authorInput = document.createElement('input');
+  authorInput.placeholder = 'Author';
+  authorInput.value = book.author;
+  authorInput.oninput = () => { book.author = authorInput.value; saveTop10(); };
+
+  const del = document.createElement('button');
+  del.className = 'icon-btn del';
+  del.setAttribute('aria-label','Remove book');
+  del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>';
+  del.onclick = () => {
+    const idx = top10.findIndex(b => b.id === book.id);
+    if(idx === -1) return;
+    top10.splice(idx, 1);
+    saveTop10();
+    renderTop10();
+  };
+
+  row.appendChild(titleInput);
+  row.appendChild(authorInput);
+  row.appendChild(del);
+  return row;
+}
+
+function renderTop10(){
+  const active = activeTop10();
+  const completed = completedTop10();
+
+  top10Count.textContent = active.length + ' / 10';
+  top10List.innerHTML = '';
+  if(active.length === 0){
+    const hint = document.createElement('div');
+    hint.className = 'empty-hint';
+    hint.textContent = 'No books ranked yet.';
+    top10List.appendChild(hint);
+  } else {
+    active.forEach((book, i) => top10List.appendChild(makeTop10Row(book, i)));
+  }
+  addTop10Btn.style.display = active.length >= 10 ? 'none' : '';
+
+  completedCount.textContent = completed.length + (completed.length === 1 ? ' book' : ' books');
+  completedList.innerHTML = '';
+  if(completed.length === 0){
+    const hint = document.createElement('div');
+    hint.className = 'empty-hint';
+    hint.textContent = 'Nothing finished yet.';
+    completedList.appendChild(hint);
+  } else {
+    completed.forEach(book => completedList.appendChild(makeTop10Row(book)));
+  }
+}
+
+addTop10Btn.onclick = () => {
+  if(activeTop10().length >= 10) return;
+  top10.push({id:uid(), title:'', author:'', completed:false});
+  saveTop10();
+  renderTop10();
+  const inputs = top10List.querySelectorAll('.title-input');
+  if(inputs.length) inputs[inputs.length-1].focus();
+};
+
+// drag & drop within the Top 10 list (single container, order = rank)
+(function(){
+  let dragEl = null, placeholder = null, pointerId = null;
+
+  top10List.addEventListener('pointerdown', (e) => {
+    const handle = e.target.closest('.drag-handle');
+    if(!handle) return;
+    const row = handle.closest('.book-row');
+    if(!row) return;
+    e.preventDefault();
+    dragEl = row;
+    pointerId = e.pointerId;
+    dragEl.setPointerCapture(pointerId);
+    dragEl.classList.add('dragging');
+
+    const rect = dragEl.getBoundingClientRect();
+    placeholder = document.createElement('div');
+    placeholder.className = 'row-placeholder';
+    placeholder.style.height = rect.height + 'px';
+    dragEl.after(placeholder);
+
+    dragEl.style.position = 'fixed';
+    dragEl.style.zIndex = '1000';
+    dragEl.style.pointerEvents = 'none';
+    dragEl.style.width = rect.width + 'px';
+    dragEl.style.left = rect.left + 'px';
+    dragEl.style.top = rect.top + 'px';
+
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+  });
+
+  function onMove(e){
+    if(!dragEl) return;
+    const w = dragEl.offsetWidth, h = dragEl.offsetHeight;
+    dragEl.style.left = (e.clientX - w/2) + 'px';
+    dragEl.style.top = (e.clientY - h/2) + 'px';
+
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    if(!under) return;
+    const overRow = under.closest && under.closest('.book-row');
+    if(overRow && overRow !== dragEl && overRow.parentElement === top10List){
+      const rect = overRow.getBoundingClientRect();
+      const before = e.clientY < rect.top + rect.height/2;
+      top10List.insertBefore(placeholder, before ? overRow : overRow.nextSibling);
+    }
+  }
+
+  function onUp(){
+    if(!dragEl) return;
+    dragEl.style.position = '';
+    dragEl.style.zIndex = '';
+    dragEl.style.left = '';
+    dragEl.style.top = '';
+    dragEl.style.width = '';
+    dragEl.style.pointerEvents = '';
+    dragEl.classList.remove('dragging');
+    top10List.insertBefore(dragEl, placeholder);
+    placeholder.remove();
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+
+    const byId = {};
+    top10.forEach(b => byId[b.id] = b);
+    const newActiveIds = [...top10List.querySelectorAll('.book-row')].map(r => r.dataset.id);
+    const newActive = newActiveIds.map(id => byId[id]).filter(Boolean);
+    const stillCompleted = top10.filter(b => b.completed);
+    top10 = [...newActive, ...stillCompleted];
+    saveTop10();
+    dragEl = null; placeholder = null;
+    renderTop10();
+  }
+})();
+
+// ---------- page navigation ----------
+function showPage(name){
+  const isHome = name === 'home';
+  pageHome.style.display = isHome ? '' : 'none';
+  pageTop10.style.display = isHome ? 'none' : '';
+  navHomeBtn.classList.toggle('active', isHome);
+  navTop10Btn.classList.toggle('active', !isHome);
+  try{ localStorage.setItem(PAGE_KEY, name); }catch(e){}
+}
+navHomeBtn.onclick = () => showPage('home');
+navTop10Btn.onclick = () => showPage('top10');
+
+function initPage(){
+  let page = 'home';
+  try{ page = localStorage.getItem(PAGE_KEY) || 'home'; }catch(e){}
+  showPage(page);
+}
+
+renderTop10();
+initPage();
 renderAll();
 </script>
 </body>
